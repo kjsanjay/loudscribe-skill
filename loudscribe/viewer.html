@@ -49,7 +49,7 @@
     <label class="meta"><input type="checkbox" id="follow" checked> Follow playback</label>
     <span class="meta" id="count"></span>
   </div>
-  <audio id="player" controls preload="none"></audio>
+  <audio id="player" controls preload="metadata"></audio>
 </div></header>
 <main><div class="wrap" id="list"></div></main>
 <script id="data" type="application/json">__DATA__</script>
@@ -118,18 +118,27 @@ function search() {
 }
 
 // Playback: conversation-only audio uses t_combined; the full recording uses t (seconds into it).
-function sourceFor(l) {
-  return mode.value === "full" ? recs[l.rec].music_removed_audio : D.combined_audio;
+function setSource(src) {
+  if (src) {
+    if (player.getAttribute("src") !== src) player.src = src;
+  } else if (player.hasAttribute("src")) {
+    player.removeAttribute("src");
+    player.load();
+  }
 }
 function play(l) {
-  const src = sourceFor(l), at = Math.max(0, (mode.value === "full" ? l.t : l.t_combined) - 2);
-  const go = () => { player.currentTime = at; player.play(); };
-  if (player.getAttribute("src") === src && player.readyState >= 1) { go(); return; }
-  player.setAttribute("src", src);
-  player.addEventListener("loadedmetadata", go, { once: true });
-  player.load();
+  const full = mode.value === "full";
+  const src = full ? recs[l.rec].music_removed_audio : D.combined_audio;
+  if (!src) return;
+  setSource(src);
+  player.currentTime = Math.max(0, (full ? l.t : l.t_combined) - 2);
+  player.play();
 }
-mode.addEventListener("change", () => { player.pause(); player.removeAttribute("src"); player.load(); });
+const firstRecordingAudio = D.recordings[0]?.music_removed_audio;
+function loadModeAudio() {
+  setSource(mode.value === "full" ? firstRecordingAudio : D.combined_audio);
+}
+mode.addEventListener("change", loadModeAudio);
 
 // Mark the line being heard and keep it visible below the sticky player.
 let current = null;
@@ -165,6 +174,8 @@ player.addEventListener("timeupdate", () => {
     scrollToCurrent();
   }
 });
+if (!D.combined_audio && firstRecordingAudio) mode.value = "full";
+loadModeAudio();
 </script>
 </body>
 </html>
