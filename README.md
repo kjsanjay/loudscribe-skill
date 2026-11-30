@@ -49,6 +49,8 @@ Put each night's recordings in their own folder, then ask in plain words, for ex
 - *"Clean up and transcribe my recordings in ~/Recordings/night2"*
 - *"When did we talk about the after-party?"*
 - *"Summarise last night's conversations"*
+- *"Archive the WAV files in ~/Recordings/night2 to lossless FLAC"*
+- *"Copy the finished results into ~/Recordings/night2"*
 
 The agent shows a checklist of what it's doing. The first time, it installs what it needs (about
 4 GB; roughly 10–30 minutes depending on your internet connection) and asks you to do anything

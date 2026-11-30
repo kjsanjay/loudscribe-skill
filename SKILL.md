@@ -48,10 +48,12 @@ installs, and answer plain questions. `SKILL_DIR` below means the folder contain
   conversations. Before you first read transcript text, tell the user that in one sentence and ask.
   That includes `find` results, `technical/index.json` and `viewer.html`, which contain the text
   too. For checks, use counts and the label/reasons columns of `segments.tsv` rather than the text.
-- **Never modify, move or delete the original recordings.** Read them in place. If they're still on
-  the recorder or in a cloud folder, ask the user to copy them to a normal local folder first.
-  (On Windows, copy OneDrive files with `Copy-Item` or Explorer, not `robocopy /COPY:DAT`, which
-  carries OneDrive's "Offline" flag onto the local copies.)
+- **Never modify, move or delete the original recordings during processing.** `LS check`, `LS sample`,
+  `LS process` and `LS export` only ever read them. If they're still on the recorder or in a cloud
+  folder, ask the user to copy them to a normal local folder first. (On Windows, copy OneDrive files
+  with `Copy-Item` or Explorer, not `robocopy /COPY:DAT`, which carries OneDrive's "Offline" flag
+  onto the local copies.) Only compress or replace originals if the user explicitly asks to archive
+  them afterwards (`LS archive`, and `--replace` only after explicit confirmation).
 - Don't install or upgrade software while a processing run is going.
 - Anything needing the user's password, acceptance of terms or a security dialog (Homebrew, `sudo`,
   winget, Windows UAC, macOS "allow access to Downloads/Desktop/removable volume" prompts) is theirs:
@@ -195,6 +197,18 @@ refuses to start on a night that another run is already processing.
    - any recordings that failed, with the reason from `technical/progress.log`.
 
    Offer to open the results folder or `viewer.html` for them.
+   Also offer two optional tidy-up steps, in plain words (only run them if the user says yes):
+   - **Shrink large WAV files without losing any quality:** `LS archive "<recordings folder>"`
+     converts uncompressed WAV/AIFF files to lossless FLAC (typically ~65–70% smaller, bit-for-bit
+     identical sound, original dates kept; 32-bit float files are skipped safely). It keeps the
+     originals by default; only pass `--replace` if the user explicitly asks to delete the WAVs
+     after every sample is verified. If they keep both, remind them to move the WAVs out before
+     running `LS process` on that folder again so each recording isn't processed twice.
+   - **Copy the results alongside the recordings:** `LS export "<results folder>" --to "<dest folder>"`
+     copies the clean results (`viewer.html`, `transcript.txt`, `only_conversations.m4a`,
+     `recordings/`, `WHERE_THINGS_ARE.txt`) and checks every file's integrity. Processing stays
+     strictly local; if the destination is inside a cloud-synced folder, tell the user those files
+     will sync and pass `--allow-cloud` only if they confirm.
 9. **Help them use it:** `LS find "words"` (add `--json`) gives the clock time and the
    position in each audio file, and tolerates misheard words. The music-removed recording has the
    same timeline as the original, so a "recording" position is also the position in the original

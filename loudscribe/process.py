@@ -6,7 +6,6 @@ affects. Big temporary WAVs are deleted as soon as the next step has used them.
 """
 import datetime as dt
 import gc
-import hashlib
 import json
 import logging
 import platform
@@ -31,7 +30,10 @@ SETTING_STAGE = {"separated": "separate", "language": "transcribe"}  # first ste
 CHUNK_S = 600         # music removal works in 10-minute pieces to bound memory
 SECTION_PAD_S = 0.6   # audio kept either side of a section in the conversation-only file
 SECTION_GAP_S = 1.0   # silence before each section in the conversation-only file
-AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".aiff", ".aif"}
+AUDIO_EXTS = {
+    ".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".aiff", ".aif",
+    ".caf", ".amr", ".mp4", ".mov", ".mkv", ".webm",
+}
 
 
 @dataclass
@@ -62,7 +64,10 @@ def find_recordings(folder):
     for p in sorted(folder.iterdir()):
         if p.name.startswith(".") or p.suffix.lower() not in AUDIO_EXTS or not p.is_file():
             continue
-        dur = audio.duration(p) if p.stat().st_size else 0.0
+        if not p.stat().st_size or audio.probe_audio(p) is None:
+            skipped.append(p.name)
+            continue
+        dur = audio.duration(p)
         if dur < 1.0:
             skipped.append(p.name)
             continue
@@ -275,10 +280,20 @@ class Job:
         self.conv_m4a = recs_dir / conversation_file(rec.id)
 
         # A different file under the same name (a re-cut sample, a replaced recording): start over.
+        # Lossless archival (e.g. .WAV -> .flac) keeps the same decoded PCM samples, so preserve cache.
         source, known = _fingerprint(rec), _read(work / "source.json")
-        if known is not None and known != source:
-            for st in STAGES:
-                self._marker(st).unlink(missing_ok=True)
+        same_audio = False
+        if known is not None:
+            same_audio = _same_source(rec, known, source)
+            if not same_audio:
+                for st in STAGES:
+                    self._marker(st).unlink(missing_ok=True)
+        if known is None or not same_audio:
+            _attach_pcm_md5(rec, source)
+        elif "source_pcm_md5" in known:
+            source.setdefault("source_pcm_md5", known["source_pcm_md5"])
+            if "source_pcm_codec" in known:
+                source.setdefault("source_pcm_codec", known["source_pcm_codec"])
         (work / "source.json").write_text(json.dumps(source), encoding="utf-8")
 
         # Start at the first step that isn't done, or that --redo or a changed setting asks for.
@@ -329,7 +344,8 @@ class Job:
             (self.work / used_up[stage]).unlink(missing_ok=True)
 
     def convert(self, log):
-        audio.ffmpeg("-i", str(self.rec.src), *audio.to_mono_args(self.rec.src), "-ar", str(SR),
+        audio.ffmpeg("-i", str(self.rec.src), "-map", "0:a:0", "-vn",
+                     *audio.to_mono_args(self.rec.src), "-ar", str(SR),
                      "-c:a", "pcm_f32le", str(self.work / "input_44k.wav"))
 
     def separate(self, log):
@@ -374,12 +390,60 @@ def _read(path):
 
 def _fingerprint(rec):
     """Size, length and a hash of the first and last MiB: cheap, and enough to tell files apart."""
-    h, size = hashlib.sha256(), rec.src.stat().st_size
-    with open(rec.src, "rb") as f:
-        h.update(f.read(1 << 20))
-        f.seek(max(0, size - (1 << 20)))
-        h.update(f.read(1 << 20))
-    return {"size": size, "duration": round(rec.duration, 2), "sha256_ends": h.hexdigest()}
+    size, ends = audio.sha256_ends(rec.src)
+    return {"size": size, "duration": round(rec.duration, 2), "sha256_ends": ends}
+
+
+def _attach_pcm_md5(rec, source):
+    """For lossless integer-PCM/FLAC/ALAC sources, record decoded PCM MD5 so a later .WAV -> .flac
+    archival can reuse cached stages without re-processing."""
+    info = audio.probe_audio(rec.src)
+    if not info or info["codec_name"] not in audio.LOSSLESS_CODECS:
+        return
+    pcm_codec = audio.canonical_pcm_codec(info)
+    try:
+        source["source_pcm_md5"] = audio.pcm_md5(rec.src, pcm_codec)
+        source["source_pcm_codec"] = pcm_codec
+    except audio.Error:
+        pass
+
+
+def _same_source(rec, known, source):
+    """True if rec is the same file as known, or a bit-exact lossless archival of it."""
+    if (known.get("size") == source["size"]
+            and known.get("duration") == source["duration"]
+            and known.get("sha256_ends") == source["sha256_ends"]):
+        return True
+    if abs(known.get("duration", -1) - source["duration"]) > 0.05:
+        return False
+    known_md5 = known.get("source_pcm_md5")
+    if known_md5:
+        pcm_codec = known.get("source_pcm_codec")
+        if not pcm_codec:
+            info = audio.probe_audio(rec.src)
+            pcm_codec = audio.canonical_pcm_codec(info) if info else "pcm_s16le"
+        try:
+            if audio.pcm_md5(rec.src, pcm_codec) == known_md5:
+                source["source_pcm_md5"] = known_md5
+                source["source_pcm_codec"] = pcm_codec
+                return True
+        except audio.Error:
+            return False
+        return False
+    # Pre-upgrade fallback: old source.json lacked source_pcm_md5; verify via loudscribe-archive.log.
+    from .archive import find_archive_record
+    arch = find_archive_record(rec.src.parent, rec.src.name)
+    if (arch and arch.get("src_size") == known.get("size")
+            and arch.get("src_sha256_ends") == known.get("sha256_ends")
+            and arch.get("pcm_codec")):
+        try:
+            if audio.pcm_md5(rec.src, arch["pcm_codec"]) == arch["pcm_md5"]:
+                source["source_pcm_md5"] = arch["pcm_md5"]
+                source["source_pcm_codec"] = arch["pcm_codec"]
+                return True
+        except audio.Error:
+            return False
+    return False
 
 
 def _fmt(sec):

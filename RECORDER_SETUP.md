@@ -45,6 +45,10 @@ compared with the music: each time you halve the distance, your voice gains abou
   later. Keep each file at least 5 seconds long, or the A20 shows "Format Error".
 - Talk away from the speakers when you can: a few metres makes a real difference.
 - Copy the WAV files to your computer the next day, and keep the originals unedited.
+- Once copied and backed up, you can optionally shrink uncompressed WAV files by ~65–70% without
+  losing any audio detail by archiving them to lossless FLAC (`loudscribe archive "<folder>"`;
+  add `--replace` only after checking the result). 32-bit float WAV files are skipped automatically
+  so no precision is lost.
 
 ## Other recorders and phones
 

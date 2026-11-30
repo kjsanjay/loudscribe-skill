@@ -4,6 +4,8 @@
   loudscribe sample FOLDER [--at 23:40]    cut a short stretch to try first
   loudscribe process FOLDER [FOLDER ...]   one folder per night; see README.md
   loudscribe find "words"                  where was that said?
+  loudscribe archive FOLDER [--replace]    lossless WAV/AIFF -> FLAC archival with PCM verification
+  loudscribe export RESULTS --to DEST      copy clean deliverables with SHA-256 verification
   loudscribe doctor                        check the install
   loudscribe setup                         download the models (once, after installing)
 """
@@ -96,8 +98,11 @@ def _keep_awake():
               f"the run may be slower when nobody is using the computer.")
 
 
-def _refuse_cloud(out, allowed=False):
+def _refuse_cloud(out, allowed=False, flag="--out"):
     if _in_cloud(out) and not allowed:
+        if flag == "--allow-cloud":
+            sys.exit(f"{out} is inside a cloud-synced folder, so exported files would be uploaded.\n"
+                     f"Pass --allow-cloud if you intentionally want to copy deliverables there.")
         sys.exit(f"{out} is inside a cloud-synced folder, so outputs would be uploaded.\n"
                  f"Choose a local folder with --out.")
 
@@ -176,7 +181,7 @@ def _process_folder(args, engine, sdir, recs, skipped, log, sample=None):
     total = sum(r.duration for r in recs)
     log(f"\n{sdir.name}: {S.plural(len(recs), 'recording')}, {S.clock(total)} of audio  →  {sdir}")
     if skipped:
-        log(f"  skipped (couldn't read, or under 1 s): {', '.join(skipped)}")
+        log(f"  skipped (no audio, couldn't read, or under 1 s): {', '.join(skipped)}")
     jobs = []
     for rec in recs:
         log(f"  {rec.src.name} · {S.clock(rec.duration)} · started {rec.start:%Y-%m-%d %H:%M:%S}"
@@ -284,6 +289,26 @@ def main():
     f.add_argument("--context", type=int, default=1, help="lines of context around each hit")
     f.add_argument("--json", action="store_true", help="machine-readable output")
 
+    ar = sub.add_parser("archive", help="losslessly archive integer-PCM WAV/AIFF files to FLAC")
+    ar.add_argument("folder", type=Path, help="folder containing WAV/AIFF recordings")
+    ar.add_argument("--replace", action="store_true",
+                    help="delete originals after bit-exact PCM MD5 verification succeeds")
+    ar.add_argument("--dry-run", action="store_true",
+                    help="preview which files would be archived without writing or deleting")
+    ar.add_argument("--json", action="store_true", help="machine-readable output")
+
+    ex = sub.add_parser("export", help="copy clean deliverables to another folder with SHA-256 verification")
+    ex.add_argument("source", type=Path, help="night results folder (e.g. ~/loudscribe-output/<night>)")
+    ex.add_argument("--to", dest="dest", type=Path, required=True,
+                    help="destination folder (e.g. alongside your recordings)")
+    ex.add_argument("--include-technical", action="store_true",
+                    help="also copy technical/ (excluding run.lock)")
+    ex.add_argument("--overwrite", action="store_true",
+                    help="overwrite destination files whose content differs")
+    ex.add_argument("--allow-cloud", action="store_true",
+                    help="allow exporting into a cloud-synced folder")
+    ex.add_argument("--json", action="store_true", help="machine-readable output")
+
     d = sub.add_parser("doctor", help="check the install")
     d.add_argument("--no-music-removal", action="store_true", help="music removal isn't needed")
     st = sub.add_parser("setup", help="download the models (about 3 GB)")
@@ -307,6 +332,26 @@ def main():
             out = args.out.expanduser().resolve()
             _refuse_cloud(out)
             prep.sample(folder, out, args.at, args.minutes, music=not args.no_music_removal)
+    elif args.cmd == "archive":
+        from .archive import archive as run_archive
+        folder = args.folder.expanduser().resolve()
+        if not folder.is_dir():
+            sys.exit(f"Not a folder: {folder}")
+        if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+            sys.exit("ffmpeg isn't installed (or isn't on the PATH). Run `python -m loudscribe doctor`.")
+        _, code = run_archive(folder, replace=args.replace, dry_run=args.dry_run, as_json=args.json)
+        sys.exit(code)
+    elif args.cmd == "export":
+        from .export import export_session
+        dest = args.dest.expanduser().resolve()
+        _refuse_cloud(dest, args.allow_cloud, flag="--allow-cloud")
+        _, code = export_session(
+            args.source, dest,
+            include_technical=args.include_technical,
+            overwrite=args.overwrite,
+            as_json=args.json,
+        )
+        sys.exit(code)
     elif args.cmd == "find":
         from .search import find
         find(args.text, args.out.expanduser(), args.session, args.context, args.json)

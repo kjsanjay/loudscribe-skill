@@ -24,8 +24,12 @@ def sample_minutes(engine):
 def clipping(path, block_s=300):
     """Share of samples at full scale, on the worst channel: overall, and in the worst 5-minute
     block. Raises audio.Error if the file can't be decoded."""
-    rate, ch = audio.sample_rate(path), audio.channels(path)
-    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", str(path), "-c:a", "pcm_s16le", "-f", "s16le", "-"]
+    info = audio.probe_audio(path)
+    if not info or info["sample_rate"] <= 0 or info["channels"] <= 0:
+        raise audio.Error("couldn't read audio stream")
+    rate, ch = info["sample_rate"], info["channels"]
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-i", str(path),
+           "-map", "0:a:0", "-vn", "-c:a", "pcm_s16le", "-f", "s16le", "-"]
     clipped, total, worst = np.zeros(ch), 0, None
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as p:
         while buf := p.stdout.read(rate * block_s * 2 * ch):
@@ -85,7 +89,7 @@ def check(folder, music=True, as_json=False):
               + ("" if r.start_source == "filename" else " (from the file date)")
               + f" · {clock(r.duration)}{clip} · {row['verdict']}")
     if skipped:
-        print(f"  skipped (couldn't read, or under 1 s): {', '.join(skipped)}")
+        print(f"  skipped (no audio, couldn't read, or under 1 s): {', '.join(skipped)}")
     if any(row["verdict"] in ("heavy clipping", "some clipped stretches") for row in rows):
         print("  Clipping over ~5% means the recorder gain was too high there: expect little conversation\n"
               "  from those stretches. RECORDER_SETUP.md (in the skill folder) says how to avoid it next time.")
@@ -177,8 +181,16 @@ def sample(folder, out_root, at=None, minutes=None, music=True):
     (dest / TECH).mkdir()
     (dest / TECH / "sample.json").write_text(json.dumps({"source": str(folder), "file": rec.src.name,
                                                          "offset": offset, "seconds": length}), encoding="utf-8")
-    out = dest / SAMPLE_AUDIO / f"{start:%Y%m%d%H%M%S}{rec.src.suffix}"
-    audio.ffmpeg("-ss", f"{offset:.3f}", "-i", str(rec.src), "-t", f"{length:.3f}", "-c", "copy", str(out))
+    if rec.src.suffix.lower() == ".wav":
+        out = dest / SAMPLE_AUDIO / f"{start:%Y%m%d%H%M%S}{rec.src.suffix}"
+        audio.ffmpeg("-ss", f"{offset:.3f}", "-i", str(rec.src), "-t", f"{length:.3f}",
+                     "-map", "0:a:0", "-c:a", "copy", str(out))
+    else:
+        # Non-WAV formats (FLAC, compressed audio, video containers): decode audio-only to FLAC
+        # for sample-accurate trimming without keyframe drift, video bloat, or seektable bugs.
+        out = dest / SAMPLE_AUDIO / f"{start:%Y%m%d%H%M%S}.flac"
+        audio.ffmpeg("-ss", f"{offset:.3f}", "-i", str(rec.src), "-t", f"{length:.3f}",
+                     "-map", "0:a:0", "-vn", "-c:a", "flac", str(out))
     lo, hi, measured = models.speed(engine, music)
     flags = "" if music else " --no-music-removal"
     print(f"Sample: {duration_label(length)} from {start:%H:%M:%S} "
