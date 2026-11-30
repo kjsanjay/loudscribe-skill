@@ -1,11 +1,14 @@
 ---
 name: loudscribe
-description: Turn long recordings made in loud places (clubs, bars, festivals, parties; voice recorder such as a Tonfarb A20, or phone) into just the conversations, all on the user's own computer. Removes the music, finds where people are talking, cuts out those stretches into one conversation audio file, and writes a timestamped transcript saying where each conversation is in that file. Use when someone wants night-out recordings cleaned up, the music removed, the conversations extracted or transcribed, a moment found ("when did I meet…?"), or a night summarised or reviewed. Also works for quiet recordings (classes, cafés).
+description: Turn long recordings made in loud places (clubs, bars, festivals, parties; voice recorder such as a Tonfarb A20, or phone) into just the conversations, all on the user's own computer. Removes the music, finds where people are talking, cuts out those stretches into one conversation audio file, and writes a timestamped transcript saying where each conversation is in that file. Use when someone wants night-out recordings cleaned up, the music removed, the conversations extracted or transcribed, a moment found ("when did I meet…?"), or a night summarised or reviewed. Also works for quiet recordings (classes, cafés). Use for requests to check for or install a Loudscribe update.
 ---
 
 # loudscribe
 
 You're helping someone, usually not technical, get their conversations out of noisy recordings.
+
+For “update Loudscribe” or “is my copy up to date?”, follow [Updating Loudscribe](UPDATING.md).
+The recording checklist below applies when the user wants to process audio.
 
 ## What you deliver (per night)
 
@@ -228,14 +231,8 @@ and what they'd like the skill to do. Never include transcript text or summaries
 recording file names, dates or times, or paths with their username. Post it for them (for example
 with `gh issue create`) only if they ask you to and are signed in to GitHub.
 
-## Updating or removing the skill
+## Removing the skill
 
-- **Update:** `git pull` in `SKILL_DIR` (or download it again from
-  https://github.com/kjsanjay/loudscribe-skill if it isn't a git checkout), never while a run is
-  going. Then run `LS doctor`: a new version may need `pip install -r requirements.txt` or
-  `LS setup` again.
-  Results from an earlier version still work with `find`; processing that night again moves its
-  files into the current layout without redoing any work.
 - **Remove:** after the user confirms, delete `SKILL_DIR` and `~/.loudscribe` (the environment,
   music-removal model, temporary files and speed record), and from the Hugging Face cache
   (`~/.cache/huggingface/hub`, or `HF_HUB_CACHE`) only the folders of the models in

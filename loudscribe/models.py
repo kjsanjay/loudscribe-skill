@@ -161,8 +161,10 @@ def doctor(music_removal=True):
         else:
             import faster_whisper  # noqa: F401
         check(True, "Python packages installed", "")
+    except ModuleNotFoundError as e:
+        check(False, "", f"Python module missing ({e.name}): check the environment against requirements.txt")
     except ImportError as e:
-        check(False, "", f"Python package missing ({e.name}): pip install -r requirements.txt (see SKILL.md)")
+        check(False, "", f"Could not load a Python dependency: {e}")
     check(all_cached(music_removal=False), "models downloaded",
           "models not downloaded yet: run `python -m loudscribe setup`")
     try:

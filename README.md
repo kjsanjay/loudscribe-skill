@@ -39,7 +39,8 @@ Ask your agent (Claude Code or Codex):
 
 Restart the agent if it asks you to. No GitHub account is needed.
 
-To update it later, ask: *"Update the loudscribe skill."*
+Ask *“Is Loudscribe up to date?”* to check your version, or *“Update the Loudscribe skill”*
+to install the latest tagged release.
 
 ## Use it
 
